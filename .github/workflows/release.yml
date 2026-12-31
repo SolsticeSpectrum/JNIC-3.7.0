@@ -4,6 +4,7 @@ on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -29,26 +30,36 @@ jobs:
         with:
           version: 0.16.0
 
-      - name: Regression - JNIC (every feature)
-        run: |
-          sh test/smoke.sh build/libs/jnic-3.7.0-all.jar
-          sh test/regression-commons-lang.sh build/libs/jnic-3.7.0-all.jar
-          sh test/regression-guava.sh build/libs/jnic-3.7.0-all.jar
-          bash test/regression-javaobfuscatortest.sh build/libs/jnic-3.7.0-all.jar
+      - name: Self-obfuscate (ZKM, then JNIC, every feature)
+        run: ./self-obfuscate.sh build/libs/jnic-3.7.0-all.jar lib/zkm27.jar jnic-3.7.0-self-obf.jar
 
-      - name: Regression - ZKM then JNIC (every feature)
+      - name: Regression - the self-obfuscated jar, JNIC alone
         run: |
-          sh test/smoke.sh build/libs/jnic-3.7.0-all.jar lib/zkm27.jar
-          sh test/regression-commons-lang.sh build/libs/jnic-3.7.0-all.jar lib/zkm27.jar
-          sh test/regression-guava.sh build/libs/jnic-3.7.0-all.jar lib/zkm27.jar
-          bash test/regression-javaobfuscatortest.sh build/libs/jnic-3.7.0-all.jar lib/zkm27.jar
+          sh test/smoke.sh jnic-3.7.0-self-obf.jar
+          sh test/regression-commons-lang.sh jnic-3.7.0-self-obf.jar
+          sh test/regression-guava.sh jnic-3.7.0-self-obf.jar
+          bash test/regression-javaobfuscatortest.sh jnic-3.7.0-self-obf.jar
+
+      - name: Regression - the self-obfuscated jar, ZKM then JNIC
+        run: |
+          sh test/smoke.sh jnic-3.7.0-self-obf.jar lib/zkm27.jar
+          sh test/regression-commons-lang.sh jnic-3.7.0-self-obf.jar lib/zkm27.jar
+          sh test/regression-guava.sh jnic-3.7.0-self-obf.jar lib/zkm27.jar
+          bash test/regression-javaobfuscatortest.sh jnic-3.7.0-self-obf.jar lib/zkm27.jar
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jnic-self-obf
+          path: jnic-3.7.0-self-obf.jar
 
       - name: Rename release artifact
+        if: startsWith(github.ref, 'refs/tags/v')
         run: |
           echo "ARTIFACT=jnic-${GITHUB_REF_NAME#v}-all.jar" >> "$GITHUB_ENV"
-          cp build/libs/jnic-3.7.0-all.jar "jnic-${GITHUB_REF_NAME#v}-all.jar"
+          cp jnic-3.7.0-self-obf.jar "jnic-${GITHUB_REF_NAME#v}-all.jar"
 
       - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           files: ${{ env.ARTIFACT }}

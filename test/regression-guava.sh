@@ -51,7 +51,9 @@ echo "compiling smoke test against the original jar..." >&2
 javac -cp "$WORK/guava.jar" -d "$WORK" GuavaSmoke.java
 
 INPUT="$WORK/guava.jar"
-if [ -n "$ZKM_JAR" ]; then
+# skipped when reusing an already-translated jar (JNIC_USE_TRANSLATED): it
+# was already obfuscated and translated once, on whichever host produced it.
+if [ -z "${JNIC_USE_TRANSLATED:-}" ] && [ -n "$ZKM_JAR" ]; then
     echo "obfuscating guava with every ZKM feature..." >&2
     zkm_obfuscate_library_kept_api "$ZKM_JAR" "$WORK/guava.jar" "com/google/common" \
         "$WORK/guava-zkm.jar" "$WORK/ChangeLog.txt" "$WORK" "$DEPS_CP" || exit 1

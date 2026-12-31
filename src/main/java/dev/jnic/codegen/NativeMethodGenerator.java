@@ -195,8 +195,18 @@ public class NativeMethodGenerator implements SourceGenerator {
                ? (text, labelNode) -> dispatchJump(context, dispatchTable, nextDispatchKey, text, labelNode)
                : (text, labelNode) -> labelJump(labels, text, labelNode);
             Frame<BasicValue> before = typeFrames[index];
+            // ASM leaves the frame null for an instruction the dataflow analysis never
+            // reaches - genuinely dead code (e.g. junk ZKM's flow obfuscation leaves behind
+            // after an unconditional jump). There's nothing to translate: it can never run,
+            // so skip it instead of dereferencing the frames we don't have.
+            if (before == null) {
+               continue;
+            }
             Frame<BasicValue> after = index + 1 < typeFrames.length ? typeFrames[index + 1] : null;
             NullnessFrame nullness = (NullnessFrame)nullnessFrames[index];
+            if (nullness == null) {
+               continue;
+            }
             InstructionGenerator instructionGenerator = new InstructionGenerator(
                currentInstruction, before, after, nullness, jumpEmitter, this.owner.name, context.getOptions().isIntrinsicsEnabled());
             source.append("    ").append(instructionGenerator.generate(context));

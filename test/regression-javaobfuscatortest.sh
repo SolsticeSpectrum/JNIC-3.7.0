@@ -44,7 +44,9 @@ curl -fsSL -o "$WORK/TEST.jar" "$JOT_URL"
 [ -s "$WORK/TEST.jar" ] || { echo "download produced an empty file" >&2; exit 1; }
 
 INPUT="$WORK/TEST.jar"
-if [ -n "$ZKM_JAR" ]; then
+# skipped when reusing an already-translated jar (JNIC_USE_TRANSLATED): it
+# was already obfuscated and translated once, on whichever host produced it.
+if [ -z "${JNIC_USE_TRANSLATED:-}" ] && [ -n "$ZKM_JAR" ]; then
     echo "obfuscating JavaObfuscatorTest with every ZKM feature..." >&2
     zkm_obfuscate_standalone "$ZKM_JAR" "$WORK/TEST.jar" "$WORK/TEST-zkm.jar" "$WORK" || exit 1
     INPUT="$WORK/TEST-zkm.jar"

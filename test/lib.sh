@@ -13,6 +13,14 @@ esac
 # jnic_obfuscate <jnic-jar> <config> <in-jar> <out-jar> <work-dir>
 # Translates one jar with every JNIC feature on. Fails if JNIC errors out or
 # produces no output.
+#
+# The translation cross-compiles native code for every target platform via
+# Zig regardless of the host OS, so its result is the same on every host -
+# only running it to verify differs by OS/arch. Set JNIC_USE_TRANSLATED to
+# an already-translated jar to skip the translation (and the Zig dependency)
+# and just use that jar; set JNIC_SAVE_TRANSLATED to a path to additionally
+# copy the translated jar there (for a later, different-OS run to pick up
+# via JNIC_USE_TRANSLATED).
 jnic_obfuscate() {
     jnic_jar="$1"
     config="$2"
@@ -20,12 +28,21 @@ jnic_obfuscate() {
     out_jar="$4"
     work="$5"
 
-    java -jar "$jnic_jar" "$in_jar" "$out_jar" "$config" > "$work/jnic.log" 2>&1 || {
-        echo "jnic translation failed:" >&2
-        tail -40 "$work/jnic.log" >&2
-        return 1
-    }
-    [ -f "$out_jar" ] || { echo "no translated jar produced" >&2; tail -40 "$work/jnic.log" >&2; return 1; }
+    if [ -n "${JNIC_USE_TRANSLATED:-}" ]; then
+        cp "$JNIC_USE_TRANSLATED" "$out_jar"
+    else
+        java -jar "$jnic_jar" "$in_jar" "$out_jar" "$config" > "$work/jnic.log" 2>&1 || {
+            echo "jnic translation failed:" >&2
+            tail -40 "$work/jnic.log" >&2
+            return 1
+        }
+        [ -f "$out_jar" ] || { echo "no translated jar produced" >&2; tail -40 "$work/jnic.log" >&2; return 1; }
+    fi
+
+    if [ -n "${JNIC_SAVE_TRANSLATED:-}" ]; then
+        mkdir -p "$(dirname "$JNIC_SAVE_TRANSLATED")"
+        cp "$out_jar" "$JNIC_SAVE_TRANSLATED"
+    fi
 }
 
 # zkm_obfuscate_library_kept_api <zkm-jar> <target-jar> <package-prefix> <out-jar> <changelog> <work-dir> [extra-classpath-jar]

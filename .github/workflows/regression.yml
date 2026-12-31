@@ -8,6 +8,11 @@ on:
       - main
 
 jobs:
+  # Translation cross-compiles native code for every target via Zig
+  # regardless of host OS, so its result is identical everywhere - only
+  # running the result to verify it actually works differs by OS/arch.
+  # Translate once here (ubuntu, the only leg that needs Zig and the ZKM
+  # jar) and upload the translated jars for the run job below to just run.
   build:
     runs-on: ubuntu-latest
     steps:
@@ -30,15 +35,47 @@ jobs:
           name: jnic
           path: build/libs/jnic-3.7.0-all.jar
 
-  # the jnic jar, on each of the three platforms, translating real programs
-  # with every feature on - once alone, once after lib/zkm27.jar
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.16.0
+
+      - name: Translate - JNIC alone
+        run: |
+          mkdir -p translated/jnic
+          JNIC_SAVE_TRANSLATED="$PWD/translated/jnic/Smoke-out.jar" sh test/smoke.sh build/libs/jnic-3.7.0-all.jar
+          JNIC_SAVE_TRANSLATED="$PWD/translated/jnic/commons-lang3-out.jar" sh test/regression-commons-lang.sh build/libs/jnic-3.7.0-all.jar
+          JNIC_SAVE_TRANSLATED="$PWD/translated/jnic/guava-out.jar" sh test/regression-guava.sh build/libs/jnic-3.7.0-all.jar
+          JNIC_SAVE_TRANSLATED="$PWD/translated/jnic/TEST-out.jar" bash test/regression-javaobfuscatortest.sh build/libs/jnic-3.7.0-all.jar
+
+      - name: Translate - ZKM then JNIC
+        run: |
+          mkdir -p translated/jnic-zkm
+          JNIC_SAVE_TRANSLATED="$PWD/translated/jnic-zkm/Smoke-out.jar" sh test/smoke.sh build/libs/jnic-3.7.0-all.jar lib/zkm27.jar
+          JNIC_SAVE_TRANSLATED="$PWD/translated/jnic-zkm/commons-lang3-out.jar" sh test/regression-commons-lang.sh build/libs/jnic-3.7.0-all.jar lib/zkm27.jar
+          JNIC_SAVE_TRANSLATED="$PWD/translated/jnic-zkm/guava-out.jar" sh test/regression-guava.sh build/libs/jnic-3.7.0-all.jar lib/zkm27.jar
+          JNIC_SAVE_TRANSLATED="$PWD/translated/jnic-zkm/TEST-out.jar" bash test/regression-javaobfuscatortest.sh build/libs/jnic-3.7.0-all.jar lib/zkm27.jar
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: translated-jnic
+          path: translated/jnic
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: translated-jnic-zkm
+          path: translated/jnic-zkm
+
+  # each already-translated fixture, run on each of the three platforms to
+  # prove the native code JNIC cross-compiled for that platform actually
+  # works there. No Zig and no re-translation here - that already happened
+  # once in build, on any host, since translation doesn't depend on it.
   run:
     needs: build
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-        mode: [jnic, jnic+zkm]
+        mode: [jnic, jnic-zkm]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -48,39 +85,28 @@ jobs:
           distribution: temurin
           java-version: 25
 
-      - uses: mlugg/setup-zig@v2
-        with:
-          version: 0.16.0
-
       - uses: actions/download-artifact@v4
         with:
           name: jnic
           path: jar
 
+      - uses: actions/download-artifact@v4
+        with:
+          name: translated-${{ matrix.mode }}
+          path: translated
+
       - name: Smoke
         shell: bash
-        run: |
-          ZKM=""
-          [ "${{ matrix.mode }}" = "jnic+zkm" ] && ZKM=lib/zkm27.jar
-          sh test/smoke.sh jar/jnic-3.7.0-all.jar $ZKM
+        run: JNIC_USE_TRANSLATED="$PWD/translated/Smoke-out.jar" sh test/smoke.sh jar/jnic-3.7.0-all.jar
 
       - name: Regression - Commons Lang
         shell: bash
-        run: |
-          ZKM=""
-          [ "${{ matrix.mode }}" = "jnic+zkm" ] && ZKM=lib/zkm27.jar
-          sh test/regression-commons-lang.sh jar/jnic-3.7.0-all.jar $ZKM
+        run: JNIC_USE_TRANSLATED="$PWD/translated/commons-lang3-out.jar" sh test/regression-commons-lang.sh jar/jnic-3.7.0-all.jar
 
       - name: Regression - Guava
         shell: bash
-        run: |
-          ZKM=""
-          [ "${{ matrix.mode }}" = "jnic+zkm" ] && ZKM=lib/zkm27.jar
-          sh test/regression-guava.sh jar/jnic-3.7.0-all.jar $ZKM
+        run: JNIC_USE_TRANSLATED="$PWD/translated/guava-out.jar" sh test/regression-guava.sh jar/jnic-3.7.0-all.jar
 
       - name: Regression - JavaObfuscatorTest
         shell: bash
-        run: |
-          ZKM=""
-          [ "${{ matrix.mode }}" = "jnic+zkm" ] && ZKM=lib/zkm27.jar
-          bash test/regression-javaobfuscatortest.sh jar/jnic-3.7.0-all.jar $ZKM
+        run: JNIC_USE_TRANSLATED="$PWD/translated/TEST-out.jar" bash test/regression-javaobfuscatortest.sh jar/jnic-3.7.0-all.jar

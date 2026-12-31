@@ -1,0 +1,15 @@
+<jnic>
+  <options>
+    <stringObf>true</stringObf>
+    <flowObf>true</flowObf>
+    <useIntrinsics>true</useIntrinsics>
+  </options>
+  <targets>
+    <target>WINDOWS_X86_64</target>
+    <target>WINDOWS_AARCH64</target>
+    <target>MACOS_X86_64</target>
+    <target>MACOS_AARCH64</target>
+    <target>LINUX_X86_64</target>
+    <target>LINUX_AARCH64</target>
+  </targets>
+</jnic>

@@ -1,0 +1,86 @@
+name: Regression
+
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches:
+      - main
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 25
+          cache: gradle
+
+      - name: Ensure gradlew is executable
+        run: chmod +x gradlew
+
+      - name: Build jnic jar
+        run: ./gradlew --no-daemon shadowJar
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jnic
+          path: build/libs/jnic-3.7.0-all.jar
+
+  # the jnic jar, on each of the three platforms, translating real programs
+  # with every feature on - once alone, once after lib/zkm27.jar
+  run:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        mode: [jnic, jnic+zkm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 25
+
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.16.0
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: jnic
+          path: jar
+
+      - name: Smoke
+        shell: bash
+        run: |
+          ZKM=""
+          [ "${{ matrix.mode }}" = "jnic+zkm" ] && ZKM=lib/zkm27.jar
+          sh test/smoke.sh jar/jnic-3.7.0-all.jar $ZKM
+
+      - name: Regression - Commons Lang
+        shell: bash
+        run: |
+          ZKM=""
+          [ "${{ matrix.mode }}" = "jnic+zkm" ] && ZKM=lib/zkm27.jar
+          sh test/regression-commons-lang.sh jar/jnic-3.7.0-all.jar $ZKM
+
+      - name: Regression - Guava
+        shell: bash
+        run: |
+          ZKM=""
+          [ "${{ matrix.mode }}" = "jnic+zkm" ] && ZKM=lib/zkm27.jar
+          sh test/regression-guava.sh jar/jnic-3.7.0-all.jar $ZKM
+
+      - name: Regression - JavaObfuscatorTest
+        shell: bash
+        run: |
+          ZKM=""
+          [ "${{ matrix.mode }}" = "jnic+zkm" ] && ZKM=lib/zkm27.jar
+          bash test/regression-javaobfuscatortest.sh jar/jnic-3.7.0-all.jar $ZKM

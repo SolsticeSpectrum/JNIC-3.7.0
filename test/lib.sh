@@ -1,0 +1,130 @@
+# Shared helpers for the regression gates.
+#
+# The gates take two arguments: a JNIC jar, and optionally a ZKM jar. With only
+# the JNIC jar the target is translated by JNIC alone. With the ZKM jar as the
+# second argument the target is first obfuscated by ZKM and the result is then
+# translated by JNIC.
+
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) CP_SEP=';' ;;
+    *) CP_SEP=':' ;;
+esac
+
+# jnic_obfuscate <jnic-jar> <config> <in-jar> <out-jar> <work-dir>
+# Translates one jar with every JNIC feature on. Fails if JNIC errors out or
+# produces no output.
+jnic_obfuscate() {
+    jnic_jar="$1"
+    config="$2"
+    in_jar="$3"
+    out_jar="$4"
+    work="$5"
+
+    java -jar "$jnic_jar" "$in_jar" "$out_jar" "$config" > "$work/jnic.log" 2>&1 || {
+        echo "jnic translation failed:" >&2
+        tail -40 "$work/jnic.log" >&2
+        return 1
+    }
+    [ -f "$out_jar" ] || { echo "no translated jar produced" >&2; tail -40 "$work/jnic.log" >&2; return 1; }
+}
+
+# zkm_obfuscate_library_kept_api <zkm-jar> <target-jar> <package-prefix> <out-jar> <changelog> <work-dir> [extra-classpath-jar]
+# Obfuscates a jar with every ZKM feature on, while keeping one package tree's
+# public API (names and method signatures) stable so a smoke test written
+# against the original jar can still call into the result.
+# extra-classpath-jar is for a dependency the target jar needs resolvable but
+# that isn't itself part of what's being obfuscated (e.g. Guava's separate
+# failureaccess jar). A single colon-joined classpath string: a second
+# classpath statement replaces the first rather than adding to it, and it has
+# to come before the open statement.
+zkm_obfuscate_library_kept_api() {
+    zkm_jar="$1"
+    target_jar="$2"
+    package_prefix="$3"
+    out_jar="$4"
+    changelog="$5"
+    work="$6"
+    extra_classpath="$7"
+
+    package_list=$(jar tf "$target_jar" | grep -oE "${package_prefix}[a-zA-Z0-9_/]*/" | sort -u | sed 's#/$##; s#/#.#g')
+    package_exclude=$(echo "$package_list" | awk '{printf "%s%s.", (NR>1 ? " and\n" : ""), $0}')
+    class_pattern=$(echo "$package_prefix" | sed 's#/#.#g')
+
+    classpath_stmt=""
+    [ -n "$extra_classpath" ] && classpath_stmt="classpath \"$extra_classpath\";"
+
+    cat > "$work/obfuscate.zkm" <<EOF
+$classpath_stmt
+open "$target_jar";
+
+exclude $package_exclude;
+exclude public ${class_pattern}*.*;
+exclude public ${class_pattern}*.* public *(*);
+methodParameterChangesExclude public ${class_pattern}*.* public *(*);
+
+obfuscate
+    obfuscateFlow = aggressive
+    encryptStringLiterals = flowObfuscate
+    encryptIntegerConstants = aggressive
+    encryptLongConstants = normal
+    exceptionObfuscation = heavy
+    methodParameterChanges = flowObfuscate
+    autoReflectionHandling = normal
+    changeLogFileOut = "$changelog";
+
+saveAll "$out_jar";
+EOF
+
+    (cd "$work" && java -jar "$zkm_jar" -v "$work/obfuscate.zkm") > "$work/obfuscate.log" 2>&1 || {
+        echo "obfuscation failed:" >&2
+        tail -40 "$work/obfuscate.log" >&2
+        return 1
+    }
+    [ -f "$out_jar" ] || { echo "no obfuscated jar produced" >&2; tail -40 "$work/obfuscate.log" >&2; return 1; }
+}
+
+# zkm_obfuscate_standalone <zkm-jar> <target-jar> <out-jar> <work-dir>
+# Obfuscates a standalone program jar with every ZKM feature on, keeping the
+# packages whose tests look up their own classes, resources and member counts
+# by literal name/shape.
+zkm_obfuscate_standalone() {
+    zkm_jar="$1"
+    target_jar="$2"
+    out_jar="$3"
+    work="$4"
+
+    package_exclude=$(jar tf "$target_jar" | grep -oE 'pack/tests/reflects[a-zA-Z0-9_/]*/' | sort -u | sed 's#/$##; s#/#.#g' | awk '{printf "%s%s.", (NR>1 ? " and\n" : ""), $0}')
+
+    cat > "$work/obfuscate.zkm" <<EOF
+open "$target_jar";
+
+exclude $package_exclude;
+exclude pack.tests.reflects*.*;
+exclude pack.tests.reflects*.* *(*) and pack.tests.reflects*.* *;
+methodParameterChangesExclude pack.tests.reflects*.* *(*);
+obfuscateFlowExclude pack.tests.reflects*.*;
+integerEncryptionExclude pack.tests.reflects*.*;
+longEncryptionExclude pack.tests.reflects*.*;
+stringEncryptionExclude pack.tests.reflects*.*;
+obfuscateExceptionsExclude pack.tests.reflects*.*;
+
+obfuscate
+    obfuscateFlow = aggressive
+    encryptStringLiterals = flowObfuscate
+    encryptIntegerConstants = aggressive
+    encryptLongConstants = normal
+    exceptionObfuscation = heavy
+    methodParameterChanges = flowObfuscate
+    autoReflectionHandling = normal
+    changeLogFileOut = "$work/ChangeLog.txt";
+
+saveAll "$out_jar";
+EOF
+
+    (cd "$work" && java -jar "$zkm_jar" -v "$work/obfuscate.zkm") > "$work/obfuscate.log" 2>&1 || {
+        echo "obfuscation failed:" >&2
+        tail -40 "$work/obfuscate.log" >&2
+        return 1
+    }
+    [ -f "$out_jar" ] || { echo "no obfuscated jar produced" >&2; tail -40 "$work/obfuscate.log" >&2; return 1; }
+}

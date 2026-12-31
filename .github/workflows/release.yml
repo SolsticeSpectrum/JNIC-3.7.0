@@ -12,6 +12,11 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    # Caps how many targets JNIC cross-compiles with Zig at once - the
+    # runner's 2 cores/7GB can't back translating a real library's 6
+    # targets all at once.
+    env:
+      JNIC_COMPILE_PARALLELISM: 1
     steps:
       - uses: actions/checkout@v4
 

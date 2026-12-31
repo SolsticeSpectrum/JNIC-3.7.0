@@ -118,7 +118,12 @@ cat > "$WORK/self-obfuscate.xml" <<EOF
 EOF
 
 echo "translating JNIC's own code with every JNIC feature, using itself..." >&2
-java -jar "$JNIC_JAR" "$WORK/jnic-zkm.jar" "$OUT_JAR" "$WORK/self-obfuscate.xml" || exit 1
+# JNIC_COMPILE_PARALLELISM caps how many of the 6 targets Zig cross-compiles
+# at once (Java's common ForkJoinPool, sized to the host's cores by
+# default); unset, there's no cap, the default for a real build.
+parallelism_opt=""
+[ -n "${JNIC_COMPILE_PARALLELISM:-}" ] && parallelism_opt="-Djava.util.concurrent.ForkJoinPool.common.parallelism=$JNIC_COMPILE_PARALLELISM"
+java $parallelism_opt -jar "$JNIC_JAR" "$WORK/jnic-zkm.jar" "$OUT_JAR" "$WORK/self-obfuscate.xml" || exit 1
 
 echo "checking the result can still read its own kind of config..." >&2
 java -jar "$OUT_JAR" '-?' >/dev/null 2>&1 || true

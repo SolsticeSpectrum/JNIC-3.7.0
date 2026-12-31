@@ -20,7 +20,11 @@ esac
 # an already-translated jar to skip the translation (and the Zig dependency)
 # and just use that jar; set JNIC_SAVE_TRANSLATED to a path to additionally
 # copy the translated jar there (for a later, different-OS run to pick up
-# via JNIC_USE_TRANSLATED).
+# via JNIC_USE_TRANSLATED). Set JNIC_COMPILE_PARALLELISM to cap how many of
+# the (up to 6) targets JNIC cross-compiles with Zig at once - it uses Java's
+# common ForkJoinPool for that, sized to the host's cores by default, which
+# a small, shared CI runner can't back for a real library; unset, there's no
+# cap (every target compiles at once, the default for a real build).
 jnic_obfuscate() {
     jnic_jar="$1"
     config="$2"
@@ -31,7 +35,9 @@ jnic_obfuscate() {
     if [ -n "${JNIC_USE_TRANSLATED:-}" ]; then
         cp "$JNIC_USE_TRANSLATED" "$out_jar"
     else
-        java -jar "$jnic_jar" "$in_jar" "$out_jar" "$config" > "$work/jnic.log" 2>&1 || {
+        parallelism_opt=""
+        [ -n "${JNIC_COMPILE_PARALLELISM:-}" ] && parallelism_opt="-Djava.util.concurrent.ForkJoinPool.common.parallelism=$JNIC_COMPILE_PARALLELISM"
+        java $parallelism_opt -jar "$jnic_jar" "$in_jar" "$out_jar" "$config" > "$work/jnic.log" 2>&1 || {
             echo "jnic translation failed:" >&2
             tail -40 "$work/jnic.log" >&2
             return 1

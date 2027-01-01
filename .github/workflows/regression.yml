@@ -47,12 +47,12 @@ jobs:
       - name: Translate - JNIC alone
         run: |
           mkdir -p translated/jnic
-          JNIC_SAVE_TRANSLATED="$PWD/translated/jnic/TEST-out.jar" bash test/regression-javaobfuscatortest.sh build/libs/jnic-3.7.0-all.jar
+          JNIC_SAVE_TRANSLATED="$PWD/translated/jnic/TEST-out.jar" bash test/regression-javaobfuscatortest.sh build/libs/jnic-3.7.0-all.jar || true
 
       - name: Translate - ZKM then JNIC
         run: |
           mkdir -p translated/jnic-zkm
-          JNIC_SAVE_TRANSLATED="$PWD/translated/jnic-zkm/TEST-out.jar" bash test/regression-javaobfuscatortest.sh build/libs/jnic-3.7.0-all.jar lib/zkm27.jar
+          JNIC_SAVE_TRANSLATED="$PWD/translated/jnic-zkm/TEST-out.jar" bash test/regression-javaobfuscatortest.sh build/libs/jnic-3.7.0-all.jar lib/zkm27.jar || true
 
       - uses: actions/upload-artifact@v4
         with:

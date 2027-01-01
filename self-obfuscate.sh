@@ -112,6 +112,11 @@ cat > "$WORK/self-obfuscate.xml" <<EOF
     <stringObf>true</stringObf>
     <flowObf>true</flowObf>
     <useIntrinsics>true</useIntrinsics>
+    <!-- compiler optimization level only, not an obfuscation feature (same
+         tradeoff test/all-features.xml already makes) - flowObf/intrinsics
+         inflate the generated C enough that -O2 on every target runs a
+         CI runner out of memory -->
+    <fastCompile>true</fastCompile>
   </options>
   <targets>
     <target>WINDOWS_X86_64</target>

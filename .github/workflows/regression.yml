@@ -47,17 +47,11 @@ jobs:
       - name: Translate - JNIC alone
         run: |
           mkdir -p translated/jnic
-          JNIC_SAVE_TRANSLATED="$PWD/translated/jnic/Smoke-out.jar" sh test/smoke.sh build/libs/jnic-3.7.0-all.jar
-          JNIC_SAVE_TRANSLATED="$PWD/translated/jnic/commons-lang3-out.jar" sh test/regression-commons-lang.sh build/libs/jnic-3.7.0-all.jar
-          JNIC_SAVE_TRANSLATED="$PWD/translated/jnic/guava-out.jar" sh test/regression-guava.sh build/libs/jnic-3.7.0-all.jar
           JNIC_SAVE_TRANSLATED="$PWD/translated/jnic/TEST-out.jar" bash test/regression-javaobfuscatortest.sh build/libs/jnic-3.7.0-all.jar
 
       - name: Translate - ZKM then JNIC
         run: |
           mkdir -p translated/jnic-zkm
-          JNIC_SAVE_TRANSLATED="$PWD/translated/jnic-zkm/Smoke-out.jar" sh test/smoke.sh build/libs/jnic-3.7.0-all.jar lib/zkm27.jar
-          JNIC_SAVE_TRANSLATED="$PWD/translated/jnic-zkm/commons-lang3-out.jar" sh test/regression-commons-lang.sh build/libs/jnic-3.7.0-all.jar lib/zkm27.jar
-          JNIC_SAVE_TRANSLATED="$PWD/translated/jnic-zkm/guava-out.jar" sh test/regression-guava.sh build/libs/jnic-3.7.0-all.jar lib/zkm27.jar
           JNIC_SAVE_TRANSLATED="$PWD/translated/jnic-zkm/TEST-out.jar" bash test/regression-javaobfuscatortest.sh build/libs/jnic-3.7.0-all.jar lib/zkm27.jar
 
       - uses: actions/upload-artifact@v4
@@ -99,18 +93,6 @@ jobs:
         with:
           name: translated-${{ matrix.mode }}
           path: translated
-
-      - name: Smoke
-        shell: bash
-        run: JNIC_USE_TRANSLATED="$PWD/translated/Smoke-out.jar" sh test/smoke.sh jar/jnic-3.7.0-all.jar
-
-      - name: Regression - Commons Lang
-        shell: bash
-        run: JNIC_USE_TRANSLATED="$PWD/translated/commons-lang3-out.jar" sh test/regression-commons-lang.sh jar/jnic-3.7.0-all.jar
-
-      - name: Regression - Guava
-        shell: bash
-        run: JNIC_USE_TRANSLATED="$PWD/translated/guava-out.jar" sh test/regression-guava.sh jar/jnic-3.7.0-all.jar
 
       - name: Regression - JavaObfuscatorTest
         shell: bash

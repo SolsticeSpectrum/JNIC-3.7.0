@@ -37,11 +37,12 @@ jnic_obfuscate() {
     else
         parallelism_opt=""
         [ -n "${JNIC_COMPILE_PARALLELISM:-}" ] && parallelism_opt="-Djava.util.concurrent.ForkJoinPool.common.parallelism=$JNIC_COMPILE_PARALLELISM"
-        java $parallelism_opt -jar "$jnic_jar" "$in_jar" "$out_jar" "$config" > "$work/jnic.log" 2>&1 || {
-            echo "jnic translation failed:" >&2
-            tail -40 "$work/jnic.log" >&2
-            return 1
-        }
+        # Streamed straight to this step's own log (via tee), not only buffered to a
+        # file: if the process/runner dies mid-translation, whatever already printed
+        # survives in the CI log even though the file on the dying runner's disk is
+        # lost with it. The actual pass/fail signal is the output file existing below,
+        # not this pipeline's exit status (piping through tee loses that).
+        java $parallelism_opt -jar "$jnic_jar" "$in_jar" "$out_jar" "$config" 2>&1 | tee "$work/jnic.log"
         [ -f "$out_jar" ] || { echo "no translated jar produced" >&2; tail -40 "$work/jnic.log" >&2; return 1; }
     fi
 

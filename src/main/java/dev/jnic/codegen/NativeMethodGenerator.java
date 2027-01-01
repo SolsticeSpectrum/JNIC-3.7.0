@@ -200,13 +200,11 @@ public class NativeMethodGenerator implements SourceGenerator {
             // after an unconditional jump). There's nothing to translate: it can never run,
             // so skip it instead of dereferencing the frames we don't have.
             if (before == null) {
-               System.err.println("JNIC_DIAG: skipping (before==null) " + this.owner.name + "." + this.method.name + this.method.desc + " index=" + index + " opcode=" + currentInstruction.getOpcode());
                continue;
             }
             Frame<BasicValue> after = index + 1 < typeFrames.length ? typeFrames[index + 1] : null;
             NullnessFrame nullness = (NullnessFrame)nullnessFrames[index];
             if (nullness == null) {
-               System.err.println("JNIC_DIAG: skipping (nullness==null) " + this.owner.name + "." + this.method.name + this.method.desc + " index=" + index + " opcode=" + currentInstruction.getOpcode());
                continue;
             }
             InstructionGenerator instructionGenerator = new InstructionGenerator(

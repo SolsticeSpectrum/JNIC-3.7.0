@@ -45,6 +45,7 @@ jobs:
               date
               free -h
               du -sh /tmp/jnic*/jnic.c 2>/dev/null || echo "no jnic.c yet"
+              ps aux --sort=-rss | head -8
               sleep 15
             done ) &
           monitor_pid=$!

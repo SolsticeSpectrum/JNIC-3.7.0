@@ -36,7 +36,20 @@ jobs:
           version: 0.16.0
 
       - name: Self-obfuscate (ZKM, then JNIC, every feature)
-        run: ./self-obfuscate.sh build/libs/jnic-3.7.0-all.jar lib/zkm27.jar jnic-3.7.0-self-obf.jar
+        run: |
+          # background monitor: the compile step has been dying with no clean
+          # exit code (runner itself gets killed), so print free memory and
+          # the generated C file's size every 15s - whatever's printed before
+          # a kill survives in this step's own log even though the runner dies.
+          ( while true; do
+              date
+              free -h
+              du -sh /tmp/jnic*/jnic.c 2>/dev/null || echo "no jnic.c yet"
+              sleep 15
+            done ) &
+          monitor_pid=$!
+          trap 'kill $monitor_pid 2>/dev/null' EXIT
+          ./self-obfuscate.sh build/libs/jnic-3.7.0-all.jar lib/zkm27.jar jnic-3.7.0-self-obf.jar
 
       - name: Regression - the self-obfuscated jar, JNIC alone
         run: |

@@ -27,6 +27,14 @@
 # tracks a renamed main class and rewrites the manifest's Main-Class to
 # match, same as it already does for zkm27's own self-obfuscation.
 #
+# trimExclude on the config package needs the explicit "*" (unlike the plain
+# exclude statements above, where a bare trailing dot already matches the
+# package) - confirmed locally: without it, trim still deleted
+# dev.jnic.config.ConfigurationException whole, because it's only reachable
+# via simple-xml's reflection-invoked @Commit method (MethodPattern's
+# compilePatterns(), with no static caller anywhere in the source) and
+# trimExclude's bare-dot package pattern simply didn't match.
+#
 # usage: self-obfuscate.sh <plain-jnic-jar> <zkm-jar> <out-jar>
 set -e
 SCRIPT_DIR=$(CDPATH= cd "$(dirname "$0")" && pwd)
@@ -57,15 +65,6 @@ open "$WORK/jnic-own.jar";
 
 exclude dev.jnic.config.;
 exclude dev.jnic.compiler.TargetPlatform;
-# "exclude" alone doesn't protect a class from trim - trim is a separate pass.
-# simple-xml invokes MethodPattern.compilePatterns() purely via its @Commit
-# annotation, with no static caller anywhere in the source, so trim's static
-# reachability analysis can't see it (or the ConfigurationException it
-# throws) as used, and deletes the whole class as "unreachable" otherwise -
-# confirmed locally. Needs the explicit "*" (unlike the plain "exclude"
-# statements above, where a bare trailing dot already matches the package) -
-# confirmed locally too: without it, trimExclude's package pattern simply
-# doesn't match and ConfigurationException gets trimmed away regardless.
 trimExclude dev.jnic.config.*;
 trimExclude dev.jnic.compiler.TargetPlatform;
 

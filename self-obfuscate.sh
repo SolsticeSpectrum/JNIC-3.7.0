@@ -111,7 +111,7 @@ cat > "$WORK/self-obfuscate.xml" <<EOF
   <options>
     <stringObf>true</stringObf>
     <flowObf>false</flowObf>
-    <useIntrinsics>true</useIntrinsics>
+    <useIntrinsics>false</useIntrinsics>
     <!-- compiler optimization level only, not an obfuscation feature (same
          tradeoff test/all-features.xml already makes) - flowObf/intrinsics
          inflate the generated C enough that -O2 on every target runs a

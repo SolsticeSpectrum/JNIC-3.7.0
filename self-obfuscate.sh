@@ -57,6 +57,17 @@ open "$WORK/jnic-own.jar";
 
 exclude dev.jnic.config.;
 exclude dev.jnic.compiler.TargetPlatform;
+# "exclude" alone doesn't protect a class from trim - trim is a separate pass.
+# simple-xml invokes MethodPattern.compilePatterns() purely via its @Commit
+# annotation, with no static caller anywhere in the source, so trim's static
+# reachability analysis can't see it (or the ConfigurationException it
+# throws) as used, and deletes the whole class as "unreachable" otherwise -
+# confirmed locally. Needs the explicit "*" (unlike the plain "exclude"
+# statements above, where a bare trailing dot already matches the package) -
+# confirmed locally too: without it, trimExclude's package pattern simply
+# doesn't match and ConfigurationException gets trimmed away regardless.
+trimExclude dev.jnic.config.*;
+trimExclude dev.jnic.compiler.TargetPlatform;
 
 trim
     deleteSourceFileAttributes = false

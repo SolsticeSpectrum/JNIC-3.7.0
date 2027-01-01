@@ -35,6 +35,22 @@
 # compilePatterns(), with no static caller anywhere in the source) and
 # trimExclude's bare-dot package pattern simply didn't match.
 #
+# org/objectweb/asm (the only third-party dependency JNIC's own bytecode
+# analysis code stores in local variables/stack-map frames, e.g. AbstractInsnNode,
+# LookupSwitchInsnNode, LabelNode) is opened too, alongside dev/jnic, instead
+# of left on classpath like the rest of the dependencies. Confirmed locally:
+# with it classpath-only, ZKM's frame recomputation for methods that merge
+# two different asm-tree subtypes at a branch join (e.g.
+# SwitchTransformer.transform()'s if/else over LookupSwitchInsnNode vs
+# TableSwitchInsnNode) leaked one of ZKM's OWN internal obfuscated classes
+# (from zkm27.jar itself, e.g. Y/j/g/P/RN.class) into the output's
+# StackMapTable as a bogus common-supertype placeholder, causing
+# NoClassDefFoundError for a class that exists only inside the obfuscator,
+# not the obfuscated program - happened on every randomize=true attempt (not
+# the rare case ZKM's own run-demo.sh retry logic is written for), and
+# stopped happening across 8/8 attempts once asm was opened with full
+# bytecode visibility instead of mere classpath stub resolution.
+#
 # usage: self-obfuscate.sh <plain-jnic-jar> <zkm-jar> <out-jar>
 set -e
 SCRIPT_DIR=$(CDPATH= cd "$(dirname "$0")" && pwd)
@@ -52,12 +68,16 @@ WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 
 echo "splitting JNIC's own code from its bundled dependencies..." >&2
-mkdir -p "$WORK/code" "$WORK/own"
+mkdir -p "$WORK/code" "$WORK/own/org/objectweb"
 (cd "$WORK/code" && jar xf "$JNIC_JAR")
 mv "$WORK/code/dev" "$WORK/own/dev"
+mv "$WORK/code/org/objectweb/asm" "$WORK/own/org/objectweb/asm"
 (cd "$WORK/own" && jar cfe "$WORK/jnic-own.jar" dev.jnic.Jnic .)
 (cd "$WORK/code" && jar cf "$WORK/jnic-deps.jar" .)
 
+attempt() {
+rm -f "$WORK/jnic-zkm.jar"
+rm -rf "$WORK/merged"
 cat > "$WORK/self-obfuscate.zkm" <<EOF
 classpath "$WORK/jnic-deps.jar";
 
@@ -65,8 +85,10 @@ open "$WORK/jnic-own.jar";
 
 exclude dev.jnic.config.;
 exclude dev.jnic.compiler.TargetPlatform;
+exclude org.objectweb.asm.;
 trimExclude dev.jnic.config.*;
 trimExclude dev.jnic.compiler.TargetPlatform;
+trimExclude org.objectweb.asm.*;
 
 trim
     deleteSourceFileAttributes = false
@@ -96,15 +118,39 @@ saveAll "$WORK/jnic-own-zkm.jar";
 EOF
 
 echo "obfuscating JNIC's own code with every ZKM feature..." >&2
-java -jar "$ZKM_JAR" -v "$WORK/self-obfuscate.zkm" || exit 1
+java -jar "$ZKM_JAR" -v "$WORK/self-obfuscate.zkm" || return 1
 
 echo "merging the obfuscated code back with the untouched dependencies..." >&2
 mkdir -p "$WORK/merged"
-(cd "$WORK/merged" && jar xf "$WORK/jnic-own-zkm.jar")
+# deps first, own-zkm second: ZKM already rewrote jnic-own-zkm.jar's own
+# manifest to track the renamed main class (e.g. Main-Class: dev.jnic.Y) -
+# jnic-deps.jar still carries the original unrenamed manifest (copied
+# verbatim from the plain jar before dev/ was split off), so it must not
+# be the one left standing after both are extracted into the same tree.
 (cd "$WORK/merged" && jar xf "$WORK/jnic-deps.jar")
-mkdir -p "$WORK/merged/META-INF"
-unzip -p "$JNIC_JAR" META-INF/MANIFEST.MF > "$WORK/merged/META-INF/MANIFEST.MF"
+(cd "$WORK/merged" && jar xf "$WORK/jnic-own-zkm.jar")
 (cd "$WORK/merged" && jar cfm "$WORK/jnic-zkm.jar" META-INF/MANIFEST.MF .)
+
+# initializeTranslators() runs unconditionally at the very top of main(), on
+# plain "new XTransformer()" calls - any invocation exercises it, no zig
+# needed, so a broken rename (NoClassDefFoundError etc.) surfaces immediately.
+if java -jar "$WORK/jnic-zkm.jar" 2>&1 | grep -q "Exception in thread"; then
+    return 1
+fi
+}
+
+tries=5
+i=1
+while [ "$i" -le "$tries" ]; do
+    echo "self-obfuscating JNIC's own code with ZKM (attempt $i/$tries)..." >&2
+    attempt && break
+    echo "attempt $i produced a broken rename; retrying with a fresh random outcome (same defense-in-depth ZKM's own demo/eval/run-demo.sh uses for randomize=true)" >&2
+    i=$((i + 1))
+done
+if [ "$i" -gt "$tries" ]; then
+    echo "self-obfuscation did not produce a verified-working jnic-zkm.jar in $tries attempts" >&2
+    exit 1
+fi
 
 cat > "$WORK/self-obfuscate.xml" <<EOF
 <jnic>

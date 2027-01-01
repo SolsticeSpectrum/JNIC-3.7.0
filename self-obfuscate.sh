@@ -27,13 +27,23 @@
 # tracks a renamed main class and rewrites the manifest's Main-Class to
 # match, same as it already does for zkm27's own self-obfuscation.
 #
-# trimExclude on the config package needs the explicit "*" (unlike the plain
-# exclude statements above, where a bare trailing dot already matches the
-# package) - confirmed locally: without it, trim still deleted
-# dev.jnic.config.ConfigurationException whole, because it's only reachable
-# via simple-xml's reflection-invoked @Commit method (MethodPattern's
-# compilePatterns(), with no static caller anywhere in the source) and
-# trimExclude's bare-dot package pattern simply didn't match.
+# Both exclude and trimExclude need the explicit "*" for a package wildcard
+# to actually cover the classes in it - a bare trailing dot parses without
+# error but silently matches nothing. Confirmed locally twice: trimExclude
+# with a bare dot still let trim delete dev.jnic.config.ConfigurationException
+# whole (only reachable via simple-xml's reflection-invoked @Commit method,
+# MethodPattern's compilePatterns(), with no static caller in the source);
+# exclude with a bare dot still let obfuscate rename JnicConfig's simple
+# name to single letters (package kept, e.g. dev.jnic.config.O), which broke
+# config parsing since simple-xml's Persister.read() constructs the root
+# class by its (renamed) type directly, unlike @Element(name=...) fields.
+#
+# trim's deleteAnnotationAttributes is false for the same reason, but isn't
+# something trimExclude/exclude can scope down: it strips RuntimeVisible
+# annotations from every class regardless of exclusions, and simple-xml
+# reads @Element/@Root/@ElementList on dev.jnic.config.* via reflection at
+# runtime, so deleting them broke config parsing even with that package
+# otherwise fully excluded above.
 #
 # org/objectweb/asm (the only third-party dependency JNIC's own bytecode
 # analysis code stores in local variables/stack-map frames, e.g. AbstractInsnNode,
@@ -83,9 +93,9 @@ classpath "$WORK/jnic-deps.jar";
 
 open "$WORK/jnic-own.jar";
 
-exclude dev.jnic.config.;
+exclude dev.jnic.config.*;
 exclude dev.jnic.compiler.TargetPlatform;
-exclude org.objectweb.asm.;
+exclude org.objectweb.asm.*;
 trimExclude dev.jnic.config.*;
 trimExclude dev.jnic.compiler.TargetPlatform;
 trimExclude org.objectweb.asm.*;
@@ -93,7 +103,7 @@ trimExclude org.objectweb.asm.*;
 trim
     deleteSourceFileAttributes = false
     deleteDeprecatedAttributes = true
-    deleteAnnotationAttributes = true
+    deleteAnnotationAttributes = false
     deleteExceptionAttributes = true
     deleteDebugExtensionAttributes = true
     deleteUnknownAttributes = true;

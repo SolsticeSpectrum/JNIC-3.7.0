@@ -110,7 +110,7 @@ cat > "$WORK/self-obfuscate.xml" <<EOF
 <jnic>
   <options>
     <stringObf>true</stringObf>
-    <flowObf>true</flowObf>
+    <flowObf>false</flowObf>
     <useIntrinsics>true</useIntrinsics>
     <!-- compiler optimization level only, not an obfuscation feature (same
          tradeoff test/all-features.xml already makes) - flowObf/intrinsics

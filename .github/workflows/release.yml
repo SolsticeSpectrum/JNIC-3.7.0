@@ -30,6 +30,22 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # ZKM's obfuscation (flow, string/integer encryption) on a real
+      # library bloats every native method's generated C code a lot -
+      # guava's jnic.c goes from ~900k lines plain to ~3.3M lines
+      # obfuscated. A single clang invocation on that alone exhausted the
+      # runner's 16GB and got it killed (exit 143, "shutdown signal") even
+      # with JNIC_COMPILE_PARALLELISM=1 - one compile, no concurrency
+      # involved. Swap buys clang the headroom to actually finish; slower
+      # than RAM, but it beats getting killed partway through.
+      - name: Add swap for clang compiling ZKM-obfuscated native code
+        run: |
+          sudo fallocate -l 24G /swapfile
+          sudo chmod 600 /swapfile
+          sudo mkswap /swapfile
+          sudo swapon /swapfile
+          free -h
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

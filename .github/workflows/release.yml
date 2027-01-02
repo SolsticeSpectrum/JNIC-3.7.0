@@ -40,10 +40,12 @@ jobs:
       # than RAM, but it beats getting killed partway through.
       - name: Add swap for clang compiling ZKM-obfuscated native code
         run: |
-          sudo fallocate -l 24G /swapfile
-          sudo chmod 600 /swapfile
-          sudo mkswap /swapfile
-          sudo swapon /swapfile
+          free -h
+          swapon --show
+          sudo fallocate -l 24G /mnt/extra-swap
+          sudo chmod 600 /mnt/extra-swap
+          sudo mkswap /mnt/extra-swap
+          sudo swapon /mnt/extra-swap
           free -h
 
       - uses: actions/setup-java@v4

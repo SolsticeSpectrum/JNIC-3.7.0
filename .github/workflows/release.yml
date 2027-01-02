@@ -4,6 +4,7 @@ on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -11,8 +12,41 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    # Caps how many targets JNIC cross-compiles with Zig at once. Tried
+    # raising this to 4 to match the public-repo runner's vCPUs, reasoning
+    # from the memory monitor below (~2GB used at parallelism=1 while
+    # translating JNIC itself) - wrong: guava's generated jnic.c is ~900k
+    # lines, one clang invocation on it is already memory-hungry, and 4 of
+    # those running on guava's 6 targets at once is what actually got the
+    # runner OOM-killed (exit 143) translating the plain jar, something
+    # that never happened at parallelism=1. Left at 1: real, but slow,
+    # headroom beats fast and occasionally OOM-killed. ZKM's obfuscated
+    # commons-lang3/guava - far bigger/slower to compile once ZKM's
+    # flow/string/integer obfuscation bloats every native method's C code -
+    # legitimately take over an hour each at parallelism=1; that's runtime
+    # to budget for, not a bug to fix here.
+    env:
+      JNIC_COMPILE_PARALLELISM: 1
     steps:
       - uses: actions/checkout@v4
+
+      # ZKM's obfuscation (flow, string/integer encryption) on a real
+      # library bloats every native method's generated C code a lot -
+      # guava's jnic.c goes from ~900k lines plain to ~3.3M lines
+      # obfuscated. A single clang invocation on that alone exhausted the
+      # runner's 16GB and got it killed (exit 143, "shutdown signal") even
+      # with JNIC_COMPILE_PARALLELISM=1 - one compile, no concurrency
+      # involved. Swap buys clang the headroom to actually finish; slower
+      # than RAM, but it beats getting killed partway through.
+      - name: Add swap for clang compiling ZKM-obfuscated native code
+        run: |
+          free -h
+          swapon --show
+          sudo fallocate -l 24G /mnt/extra-swap
+          sudo chmod 600 /mnt/extra-swap
+          sudo mkswap /mnt/extra-swap
+          sudo swapon /mnt/extra-swap
+          free -h
 
       - uses: actions/setup-java@v4
         with:
@@ -29,26 +63,50 @@ jobs:
         with:
           version: 0.16.0
 
-      - name: Regression - JNIC (every feature)
+      - name: Self-obfuscate (ZKM, then JNIC, every feature)
         run: |
-          sh test/smoke.sh build/libs/jnic-3.7.0-all.jar
-          sh test/regression-commons-lang.sh build/libs/jnic-3.7.0-all.jar
-          sh test/regression-guava.sh build/libs/jnic-3.7.0-all.jar
-          bash test/regression-javaobfuscatortest.sh build/libs/jnic-3.7.0-all.jar
+          # background monitor: the compile step has been dying with no clean
+          # exit code (runner itself gets killed), so print free memory and
+          # the generated C file's size every 15s - whatever's printed before
+          # a kill survives in this step's own log even though the runner dies.
+          ( while true; do
+              date
+              free -h
+              du -sh /tmp/jnic*/jnic.c 2>/dev/null || echo "no jnic.c yet"
+              ps aux --sort=-rss | head -8
+              sleep 15
+            done ) &
+          monitor_pid=$!
+          trap 'kill $monitor_pid 2>/dev/null' EXIT
+          ./self-obfuscate.sh build/libs/jnic-3.7.0-all.jar lib/zkm27.jar jnic-3.7.0-self-obf.jar
 
-      - name: Regression - ZKM then JNIC (every feature)
+      - name: Regression - the self-obfuscated jar, JNIC alone
         run: |
-          sh test/smoke.sh build/libs/jnic-3.7.0-all.jar lib/zkm27.jar
-          sh test/regression-commons-lang.sh build/libs/jnic-3.7.0-all.jar lib/zkm27.jar
-          sh test/regression-guava.sh build/libs/jnic-3.7.0-all.jar lib/zkm27.jar
-          bash test/regression-javaobfuscatortest.sh build/libs/jnic-3.7.0-all.jar lib/zkm27.jar
+          sh test/smoke.sh jnic-3.7.0-self-obf.jar
+          sh test/regression-commons-lang.sh jnic-3.7.0-self-obf.jar
+          sh test/regression-guava.sh jnic-3.7.0-self-obf.jar
+          bash test/regression-javaobfuscatortest.sh jnic-3.7.0-self-obf.jar
+
+      - name: Regression - the self-obfuscated jar, ZKM then JNIC
+        run: |
+          sh test/smoke.sh jnic-3.7.0-self-obf.jar lib/zkm27.jar
+          sh test/regression-commons-lang.sh jnic-3.7.0-self-obf.jar lib/zkm27.jar
+          sh test/regression-guava.sh jnic-3.7.0-self-obf.jar lib/zkm27.jar
+          bash test/regression-javaobfuscatortest.sh jnic-3.7.0-self-obf.jar lib/zkm27.jar
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jnic-self-obf
+          path: jnic-3.7.0-self-obf.jar
 
       - name: Rename release artifact
+        if: startsWith(github.ref, 'refs/tags/v')
         run: |
           echo "ARTIFACT=jnic-${GITHUB_REF_NAME#v}-all.jar" >> "$GITHUB_ENV"
-          cp build/libs/jnic-3.7.0-all.jar "jnic-${GITHUB_REF_NAME#v}-all.jar"
+          cp jnic-3.7.0-self-obf.jar "jnic-${GITHUB_REF_NAME#v}-all.jar"
 
       - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           files: ${{ env.ARTIFACT }}

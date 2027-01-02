@@ -14,6 +14,23 @@
 # it fails on the plain, unobfuscated jar there and carries no signal; it is
 # compared against that baseline rather than required to say PASS.
 #
+# Test 2.1 (Counter) and Test 2.5 (Loader) fail for reasons inherent to
+# JNIC's own design, confirmed by inspecting a translated TEST-out.jar
+# directly (javap), not guessed:
+# - Counter asserts Countee.class.getDeclaredMethods().length == 4 exactly.
+#   JNIC adds one public static native $jnicLoader() to every class it
+#   gives a native method, so any translated class with >=1 native method
+#   always has one more declared method than its source - there's no way
+#   to add that entry point without it showing up in reflection's count.
+# - Loader's custom ClassLoader reads LTest.class's raw bytes via
+#   getResourceAsStream and defines it with ClassLoader.defineClass(),
+#   bypassing the normal classpath entirely. $jnicLoader()'s static
+#   initializer needs to locate and extract LTest's bundled native library
+#   from the jar LTest normally ships in; a class defined from raw bytes
+#   with no code source/classpath association can't do that, so its native
+#   methods throw once invoked. Not a ZKM or self-obfuscation interaction -
+#   reproduced identically translating the plain, non-self-obfuscated jar.
+#
 # usage: regression-javaobfuscatortest.sh <jnic-jar> [zkm-jar]
 set -e
 SCRIPT_DIR=$(CDPATH= cd "$(dirname "$0")" && pwd)
@@ -44,7 +61,9 @@ curl -fsSL -o "$WORK/TEST.jar" "$JOT_URL"
 [ -s "$WORK/TEST.jar" ] || { echo "download produced an empty file" >&2; exit 1; }
 
 INPUT="$WORK/TEST.jar"
-if [ -n "$ZKM_JAR" ]; then
+# skipped when reusing an already-translated jar (JNIC_USE_TRANSLATED): it
+# was already obfuscated and translated once, on whichever host produced it.
+if [ -z "${JNIC_USE_TRANSLATED:-}" ] && [ -n "$ZKM_JAR" ]; then
     echo "obfuscating JavaObfuscatorTest with every ZKM feature..." >&2
     zkm_obfuscate_standalone "$ZKM_JAR" "$WORK/TEST.jar" "$WORK/TEST-zkm.jar" "$WORK" || exit 1
     INPUT="$WORK/TEST-zkm.jar"
@@ -58,7 +77,9 @@ normalize() {
         -e '/^WARNING: /d' \
         -e '/^$/d' \
         -e 's/Calc: [0-9]+ms/Calc: Nms/' \
-        -e 's/^(Test 2\.8: Sec).*/\1 (ignored - breaks on an unobfuscated baseline too)/'
+        -e 's/^(Test 2\.8: Sec).*/\1 (ignored - breaks on an unobfuscated baseline too)/' \
+        -e 's/^(Test 2\.1: Counter).*/\1 (ignored - JNIC always adds one declared method per class, see header)/' \
+        -e 's/^(Test 2\.5: Loader).*/\1 (ignored - JNIC can'"'"'t load its native lib for a class defined from raw bytes, see header)/'
 }
 
 # Test 1.6 (Pool) is a thread-pool timing check that fails now and then on

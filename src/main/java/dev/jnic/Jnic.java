@@ -55,6 +55,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.Map.Entry;
+import java.util.concurrent.Semaphore;
 import java.util.function.Consumer;
 import java.util.function.ToIntFunction;
 import java.util.stream.Stream;
@@ -69,6 +70,16 @@ import org.tukaani.xz.LZMA2Options;
 public final class Jnic {
    public static final String CHACHA_MAGIC = new String(" jnic.dev v3.7.0");
    private static License license;
+
+   // targets.parallelStream().forEach(...) blocks on Process.waitFor() without a
+   // ManagedBlocker, so the common ForkJoinPool doesn't see those workers as idle
+   // and compensates by running every target's native compile at once regardless
+   // of -Djava.util.concurrent.ForkJoinPool.common.parallelism - confirmed by CI
+   // OOMs where all 6 targets' zig/clang processes were alive simultaneously even
+   // with that property set to 1. Gate the actual compiler invocation on a real
+   // semaphore instead of trusting the pool to self-limit.
+   private static final Semaphore COMPILE_SLOTS = new Semaphore(
+      Integer.getInteger("java.util.concurrent.ForkJoinPool.common.parallelism", Runtime.getRuntime().availableProcessors()));
 
    private static String formatByteSize(long value) {
       long absoluteSize = value == Long.MIN_VALUE ? Long.MAX_VALUE : Math.abs(value);
@@ -125,7 +136,13 @@ public final class Jnic {
                sourceFile.toString()
             )
          );
-         int exitCode = new ProcessBuilder(command).redirectOutput(Redirect.INHERIT).redirectError(Redirect.INHERIT).start().waitFor();
+         COMPILE_SLOTS.acquire();
+         int exitCode;
+         try {
+            exitCode = new ProcessBuilder(command).redirectOutput(Redirect.INHERIT).redirectError(Redirect.INHERIT).start().waitFor();
+         } finally {
+            COMPILE_SLOTS.release();
+         }
          if (exitCode != 0) {
             throw new IOException("Compiler failed with exit code " + exitCode);
          }

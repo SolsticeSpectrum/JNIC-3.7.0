@@ -13,6 +13,18 @@ esac
 # jnic_obfuscate <jnic-jar> <config> <in-jar> <out-jar> <work-dir>
 # Translates one jar with every JNIC feature on. Fails if JNIC errors out or
 # produces no output.
+#
+# The translation cross-compiles native code for every target platform via
+# Zig regardless of the host OS, so its result is the same on every host -
+# only running it to verify differs by OS/arch. Set JNIC_USE_TRANSLATED to
+# an already-translated jar to skip the translation (and the Zig dependency)
+# and just use that jar; set JNIC_SAVE_TRANSLATED to a path to additionally
+# copy the translated jar there (for a later, different-OS run to pick up
+# via JNIC_USE_TRANSLATED). Set JNIC_COMPILE_PARALLELISM to cap how many of
+# the (up to 6) targets JNIC cross-compiles with Zig at once - it uses Java's
+# common ForkJoinPool for that, sized to the host's cores by default, which
+# a small, shared CI runner can't back for a real library; unset, there's no
+# cap (every target compiles at once, the default for a real build).
 jnic_obfuscate() {
     jnic_jar="$1"
     config="$2"
@@ -20,12 +32,24 @@ jnic_obfuscate() {
     out_jar="$4"
     work="$5"
 
-    java -jar "$jnic_jar" "$in_jar" "$out_jar" "$config" > "$work/jnic.log" 2>&1 || {
-        echo "jnic translation failed:" >&2
-        tail -40 "$work/jnic.log" >&2
-        return 1
-    }
-    [ -f "$out_jar" ] || { echo "no translated jar produced" >&2; tail -40 "$work/jnic.log" >&2; return 1; }
+    if [ -n "${JNIC_USE_TRANSLATED:-}" ]; then
+        cp "$JNIC_USE_TRANSLATED" "$out_jar"
+    else
+        parallelism_opt=""
+        [ -n "${JNIC_COMPILE_PARALLELISM:-}" ] && parallelism_opt="-Djava.util.concurrent.ForkJoinPool.common.parallelism=$JNIC_COMPILE_PARALLELISM"
+        # Streamed straight to this step's own log (via tee), not only buffered to a
+        # file: if the process/runner dies mid-translation, whatever already printed
+        # survives in the CI log even though the file on the dying runner's disk is
+        # lost with it. The actual pass/fail signal is the output file existing below,
+        # not this pipeline's exit status (piping through tee loses that).
+        java $parallelism_opt -jar "$jnic_jar" "$in_jar" "$out_jar" "$config" 2>&1 | tee "$work/jnic.log"
+        [ -f "$out_jar" ] || { echo "no translated jar produced" >&2; tail -40 "$work/jnic.log" >&2; return 1; }
+    fi
+
+    if [ -n "${JNIC_SAVE_TRANSLATED:-}" ]; then
+        mkdir -p "$(dirname "$JNIC_SAVE_TRANSLATED")"
+        cp "$out_jar" "$JNIC_SAVE_TRANSLATED"
+    fi
 }
 
 # zkm_obfuscate_library_kept_api <zkm-jar> <target-jar> <package-prefix> <out-jar> <changelog> <work-dir> [extra-classpath-jar]

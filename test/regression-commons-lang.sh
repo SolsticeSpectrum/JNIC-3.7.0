@@ -40,7 +40,9 @@ echo "compiling smoke test against the original jar..." >&2
 javac -cp "$WORK/commons-lang3.jar" -d "$WORK" CommonsLangSmoke.java
 
 INPUT="$WORK/commons-lang3.jar"
-if [ -n "$ZKM_JAR" ]; then
+# skipped when reusing an already-translated jar (JNIC_USE_TRANSLATED): it
+# was already obfuscated and translated once, on whichever host produced it.
+if [ -z "${JNIC_USE_TRANSLATED:-}" ] && [ -n "$ZKM_JAR" ]; then
     echo "obfuscating commons-lang3 with every ZKM feature..." >&2
     zkm_obfuscate_library_kept_api "$ZKM_JAR" "$WORK/commons-lang3.jar" "org/apache/commons/lang3" \
         "$WORK/commons-lang3-zkm.jar" "$WORK/ChangeLog.txt" "$WORK" || exit 1

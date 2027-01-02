@@ -33,7 +33,9 @@ EXPECTED=$(cd "$WORK" && java -jar Smoke.jar | sed '/^WARNING: /d; /^$/d')
 echo "plain: $EXPECTED" >&2
 
 INPUT="$WORK/Smoke.jar"
-if [ -n "$ZKM_JAR" ]; then
+# skipped when reusing an already-translated jar (JNIC_USE_TRANSLATED): it
+# was already obfuscated and translated once, on whichever host produced it.
+if [ -z "${JNIC_USE_TRANSLATED:-}" ] && [ -n "$ZKM_JAR" ]; then
     echo "obfuscating Smoke with every ZKM feature..." >&2
     cat > "$WORK/smoke.zkm" <<EOF
 open "$WORK/Smoke.jar";

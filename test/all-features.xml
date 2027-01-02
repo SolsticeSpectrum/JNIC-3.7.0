@@ -3,6 +3,12 @@
     <stringObf>true</stringObf>
     <flowObf>true</flowObf>
     <useIntrinsics>true</useIntrinsics>
+    <!-- -Os instead of -O2: the CI runner has 2 cores/7GB, translating a real
+         library cross-compiles 6 targets in parallel at once, and -O2 on all
+         six together runs it out of memory. Every obfuscation feature above
+         is still on; this only trades compiler optimization level, which
+         correctness testing doesn't need. -->
+    <fastCompile>true</fastCompile>
   </options>
   <targets>
     <target>WINDOWS_X86_64</target>

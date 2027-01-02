@@ -15,16 +15,21 @@ jobs:
   # jar) and upload the translated jars for the run job below to just run.
   build:
     runs-on: ubuntu-latest
-    # Caps how many targets JNIC cross-compiles with Zig at once, matched to
-    # the public-repo hosted runner's 4 vCPU/16GB (confirmed via the
-    # release job's memory monitor: ~2GB used at parallelism=1, 14GB free).
-    # 1 made ZKM's obfuscated commons-lang3/guava - far bigger/slower to
-    # compile once ZKM's flow/string/integer obfuscation bloats every
-    # native method's C code - take over an hour each; this keeps real
-    # headroom while still not trying all 6 targets from a real library at
-    # once (an unbounded run previously lost the runner outright, exit 143).
+    # Caps how many targets JNIC cross-compiles with Zig at once. Tried
+    # raising this to 4 to match the public-repo runner's vCPUs, reasoning
+    # from the release job's memory monitor (~2GB used at parallelism=1
+    # while translating JNIC itself) - wrong: guava's generated jnic.c is
+    # ~900k lines, one clang invocation on it is already memory-hungry, and
+    # 4 of those running on guava's 6 targets at once is what actually got
+    # the runner OOM-killed (exit 143) translating the plain jar, something
+    # that never happened at parallelism=1. Left at 1: real, but slow,
+    # headroom beats fast and occasionally OOM-killed. ZKM's obfuscated
+    # commons-lang3/guava - far bigger/slower to compile once ZKM's
+    # flow/string/integer obfuscation bloats every native method's C code -
+    # legitimately take over an hour each at parallelism=1; that's runtime
+    # to budget for, not a bug to fix here.
     env:
-      JNIC_COMPILE_PARALLELISM: 4
+      JNIC_COMPILE_PARALLELISM: 1
     steps:
       - uses: actions/checkout@v4
 
